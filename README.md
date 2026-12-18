@@ -17,6 +17,7 @@ Tramwatt lives in the tray. The number is your battery. Click it to open the pan
 - Real power draw, time left, and the last hour as a chart
 - On AC, CPU and GPU power and GPU temperature
 - CPU temperature on Intel laptops that share it. Click SHOW once, Windows asks for admin rights
+- HP power modes on the HP OMEN MAX 16 (board 8D41), so you do not need OMEN Gaming Hub for that. Performance on AC, Balanced the rest of the time. New in 1.2, I did not measure the gain yet
 - Battery health and charge cycles
 - 80% charge limit on HP laptops that have it in the BIOS. On others, a reminder at 80%
 - Closes Intel Graphics Software on battery if you want. On my laptop this is the one that kept the RTX awake
@@ -65,7 +66,9 @@ One small exe. No service, no driver, no account, no network.
 - To let an app use the GPU on battery, put a `#` in front of its line in the list (the link in the panel)
 - It never disables the GPU in Device Manager. I tried, my laptop went up to 42 W
 - The 80% limit changes a BIOS setting, so Windows asks for admin rights. If you change it in the BIOS yourself, the panel does not see it
-- No fan control and no manufacturer performance modes. They need undocumented commands that are different on each model
+- No fan control, the laptop does it alone. HP power modes are only on the one board I tested
+- HP power modes need admin rights once. It puts a locked copy in Program Files and two scheduled tasks. Turn the switch off to remove them
+- OMEN Gaming Hub in Eco mode also writes a 60 FPS limit in the NVIDIA settings, and it stays when you close the app. Check Max Frame Rate in the NVIDIA app
 
 Settings are in `%APPDATA%\Tramwatt`. Use Quit before you delete the app, so your apps get their old GPU setting back.
 
