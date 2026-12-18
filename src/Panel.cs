@@ -13,7 +13,8 @@ namespace Tramwatt {
     static readonly bool Intel = (Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "").Contains("GenuineIntel");
     const int Col = 310, W = Col * 2;
     readonly Battery bat; readonly Gpu gpu;
-    readonly List<KeyValuePair<Rectangle, Action>> hits = new List<KeyValuePair<Rectangle, Action>>();
+    struct Hit { public Rectangle Area; public Action Run; public string Hint; public Hit(Rectangle r, Action a, string h) { Area = r; Run = a; Hint = h ?? ""; } }
+    readonly List<Hit> hits = new List<Hit>();
     public Action Changed, Quit;
     public List<int> Rates = new List<int>(); public int Hz;
     public DateTime ClosedAt;
@@ -34,13 +35,14 @@ namespace Tramwatt {
       MouseDown += delegate(object o, MouseEventArgs e) { if (slider.Contains(e.Location)) { dragging = true; Drag(e.X); } };
       MouseMove += delegate(object o, MouseEventArgs e) { if (dragging) Drag(e.X); };
       MouseUp += delegate { if (dragging) PowerPlan.SetBrightness(bat.OnAc, level); dragging = false; };
-      MouseClick += delegate(object o, MouseEventArgs e) { int h = At(e.Location); if (h >= 0) { hits[h].Value(); Invalidate(); } };
+      MouseClick += delegate(object o, MouseEventArgs e) { int h = At(e.Location); if (h >= 0) { hits[h].Run(); Invalidate(); } };
       live.Tick += delegate { Sample(); Invalidate(); };
       VisibleChanged += delegate { if (Visible) { Sample(); live.Start(); } else { live.Stop(); Live.Clear(); Sensors.Close(); } };
       CreateHandle();
     }
 
     void Sample() {
+      CpuHeat.Read();
       Sensors.Read(bat.OnAc && gpu.Awake);
       if (Sensors.CpuWatts <= 0) return;
       Live.Add(Sensors.CpuWatts + Sensors.GpuWatts); if (Live.Count > Battery.Bins) Live.RemoveAt(0);
@@ -53,7 +55,7 @@ namespace Tramwatt {
       if ((DateTime.UtcNow - lastSet).TotalMilliseconds > 250) { lastSet = DateTime.UtcNow; PowerPlan.SetBrightness(bat.OnAc, v); }
     }
 
-    int At(Point p) { return hits.FindIndex(h => h.Key.Contains(p)); }
+    int At(Point p) { return hits.FindIndex(h => h.Area.Contains(p)); }
     public void SetScale(float scale) { s = scale; Size = new Size(S(W), Draw(null)); }
 
     public void ShowNear(Point p) {
@@ -78,7 +80,7 @@ namespace Tramwatt {
       hits.Clear(); slider = Rectangle.Empty; ox = 0;
       if (g != null) { g.Clear(Ink.Bg); g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit; }
       double l = LeftColumn(g), r; ox = Col; r = RightColumn(g); ox = 0;
-      int h = S(Math.Max(l, r));
+      double bottom = Math.Max(l, r + 50); int h = S(bottom); DrawHint(g, bottom - 46);
       if (g != null) using (var p = new Pen(Ink.Line)) { g.DrawLine(p, S(Col), 0, S(Col), h); g.DrawRectangle(p, 0, 0, S(W) - 1, h - 1); }
       return h;
     }
@@ -87,13 +89,15 @@ namespace Tramwatt {
       DrawBattery(g); double y = 148;
       if (bat.Present) {
         if (bat.OnAc) {
-          Figure(g, 18, y + 14, Watt(Sensors.CpuWatts), "processor");
-          Figure(g, 116, y + 14, Sensors.GpuWatts > 0 ? Watt(Sensors.GpuWatts) : "...", "GPU");
-          Figure(g, 206, y + 14, Sensors.GpuTemp > 0 ? Sensors.GpuTemp + "\u00b0C" : "...", "GPU heat");
+          Figure(g, 18, y + 14, Watt(Sensors.CpuWatts), "CPU");
+          DrawCpuHeat(g, 86, y + 14);
+          Figure(g, 154, y + 14, Watt(Sensors.GpuWatts), "GPU");
+          Figure(g, 222, y + 14, Sensors.GpuTemp > 0 ? Sensors.GpuTemp + "\u00b0C" : "...", "GPU heat");
         } else {
           Figure(g, 18, y + 14, Watt(bat.Watts), bat.Watts > 0.5 ? "draw" : "measuring");
-          Figure(g, 116, y + 14, bat.Watts > 0.5 ? Time(bat.Left) : "...", "left");
-          Figure(g, 206, y + 14, bat.Watts > 0.5 ? Time(bat.FullCharge) : "...", "full charge");
+          Figure(g, 88, y + 14, bat.Watts > 0.5 ? Time(bat.Left) : "...", "left");
+          Figure(g, 152, y + 14, bat.Watts > 0.5 ? Time(bat.FullCharge) : "...", "full charge");
+          DrawCpuHeat(g, 236, y + 14);
         }
         y += 74; DrawHistory(g, y); y += 68;
 
@@ -101,12 +105,12 @@ namespace Tramwatt {
         Label(g, 18, y, bat.ChargeWatts > 0.5 ? "Charging, " + Watt(bat.ChargeWatts) : "Battery", Ink.Dim);
         if (Health.Percent > 0) Aside(g, y, Health.Percent + "% of new, " + Health.Cycles + " cycles");
         y += 22;
-        if (ChargeLimit.Supported) { Switch(g, y, "Stop charging at 80%", ChargeLimit.On, delegate { ChargeLimit.Toggle(Redraw); }); y += 26; }
-        else { Switch(g, y, "Tell me at 80% when charging", Settings.TellAt80, delegate { Settings.TellAt80 = !Settings.TellAt80; }); y += 26; }
+        if (ChargeLimit.Supported) { Switch(g, y, "Stop charging at 80%", ChargeLimit.On, "Better for the battery if you stay plugged in. Windows asks for admin rights.", delegate { ChargeLimit.Toggle(Redraw); }); y += 26; }
+        else { Switch(g, y, "Tell me at 80% when charging", Settings.TellAt80, "Shows a message so you can unplug. Good for the battery.", delegate { Settings.TellAt80 = !Settings.TellAt80; }); y += 26; }
       } else y += 14;
-      Switch(g, y, "Never sleep for now", KeepAwake.On, delegate { KeepAwake.On = !KeepAwake.On; }); y += 26;
-      Switch(g, y, "Start with Windows", Settings.StartWithWindows, delegate { Settings.StartWithWindows = !Settings.StartWithWindows; }); y += 32;
-      Link(g, 18, y, "Quit", delegate { if (Quit != null) Quit(); });
+      Switch(g, y, "Never sleep for now", KeepAwake.On, "The PC and the screen stay on until you turn this off or quit.", delegate { KeepAwake.On = !KeepAwake.On; }); y += 26;
+      Switch(g, y, "Start with Windows", Settings.StartWithWindows, "Opens in the tray when you log in.", delegate { Settings.StartWithWindows = !Settings.StartWithWindows; }); y += 32;
+      Link(g, 18, y, "Quit", "Closes Tramwatt. Your apps get their old GPU setting back.", delegate { if (Quit != null) Quit(); });
       return y + 30;
     }
 
@@ -118,10 +122,10 @@ namespace Tramwatt {
         Write(g, gpu.Awake ? "AWAKE" : "ASLEEP", Display(27), gpu.Awake ? Ink.Hot : Ink.Fg, 18, y + 14);
         if (gpu.Awake) Write(g, gpu.Users.Count > 0 ? string.Join(", ", gpu.Users.ToArray()) : "no app found", Mono(10.5), Ink.Dim, 100, y + 28, Col - 118);
         y += 56;
-        Switch(g, y, "Keep it asleep on battery", Settings.HoldGpu, delegate { Settings.HoldGpu = !Settings.HoldGpu; }); y += 26;
-        if (Intel) { Switch(g, y, "Close Intel Graphics Software", Settings.CloseIntel, delegate { Settings.CloseIntel = !Settings.CloseIntel; }); y += 26; }
+        Switch(g, y, "Keep it asleep on battery", Settings.HoldGpu, "On battery, apps that wake this GPU are moved to the integrated one. Open them again to apply.", delegate { Settings.HoldGpu = !Settings.HoldGpu; }); y += 26;
+        if (Intel) { Switch(g, y, "Close Intel Graphics Software", Settings.CloseIntel, "Closes it when you are on battery. It can keep the NVIDIA GPU awake and drain the battery.", delegate { Settings.CloseIntel = !Settings.CloseIntel; }); y += 26; }
         int n = Gpu.HeldCount;
-        if (n > 0) { Link(g, 18, y + 1, n + (n == 1 ? " app" : " apps") + " sent to the integrated GPU", delegate { Process.Start("notepad.exe", "\"" + Gpu.HeldFile + "\""); }); y += 24; }
+        if (n > 0) { Link(g, 18, y + 1, n + (n == 1 ? " app" : " apps") + " sent to the integrated GPU", "Opens the list. Put # in front of a line to let this app use the GPU.", delegate { Process.Start("notepad.exe", "\"" + Gpu.HeldFile + "\""); }); y += 24; }
         y += 10; Rule(g, y);
       }
 
@@ -132,15 +136,15 @@ namespace Tramwatt {
       if (level >= 0) { Aside(g, y - 22, level + "%"); Slider(g, y); y += 26; }
       if (Rates.Count > 1) {
         var names = Rates.ConvertAll(x => x.ToString()).ToArray();
-        Chips(g, y, names, Rates.IndexOf(Hz), delegate(int i) { if (bat.OnAc) Settings.AcHz = Rates[i]; else Settings.BatteryHz = Rates[i]; LaptopScreen.Set(LaptopScreen.Device(), Rates[i]); }); y += 36;
-        Switch(g, y, "Switch the rate when I unplug", Settings.AutoRate, delegate { Settings.AutoRate = !Settings.AutoRate; }); y += 26;
+        Chips(g, y, names, Rates.IndexOf(Hz), "Times per second the screen refreshes. Low saves battery, high is smoother.", delegate(int i) { if (bat.OnAc) Settings.AcHz = Rates[i]; else Settings.BatteryHz = Rates[i]; LaptopScreen.Set(LaptopScreen.Device(), Rates[i]); }); y += 36;
+        Switch(g, y, "Switch the rate when I unplug", Settings.AutoRate, "Uses the rate you picked for battery, and the one you picked for AC.", delegate { Settings.AutoRate = !Settings.AutoRate; }); y += 26;
       }
       y += 10; Rule(g, y); y += 14;
 
       Label(g, 18, y, "Processor, " + source, Ink.Dim); y += 22;
       int mode = PowerPlan.Mode;
-      if (mode >= 0) { Chips(g, y, PowerPlan.ModeNames, mode, delegate(int i) { PowerPlan.Mode = i; }); y += 36; }
-      Switch(g, y, "Turbo", PowerPlan.Turbo(bat.OnAc), delegate { PowerPlan.SetTurbo(bat.OnAc, !PowerPlan.Turbo(bat.OnAc)); }); y += 26;
+      if (mode >= 0) { Chips(g, y, PowerPlan.ModeNames, mode, "Windows power mode. Saver is cooler and quieter, Performance is faster.", delegate(int i) { PowerPlan.Mode = i; }); y += 36; }
+      Switch(g, y, "Turbo", PowerPlan.Turbo(bat.OnAc), "Lets the processor go above its base speed when it needs to. Off is slower, but cooler and quieter.", delegate { PowerPlan.SetTurbo(bat.OnAc, !PowerPlan.Turbo(bat.OnAc)); }); y += 26;
       return y + 10;
     }
 
@@ -159,9 +163,23 @@ namespace Tramwatt {
       using (var p = new Pen(Ink.Line)) g.DrawRectangle(p, slider);
     }
 
-    void Chips(Graphics g, double y, string[] names, int on, Action<int> pick) {
+    void Chips(Graphics g, double y, string[] names, int on, string hint, Action<int> pick) {
       double w = (Col - 36.0) / names.Length;
-      for (int i = 0; i < names.Length; i++) { int k = i; Chip(g, R(18 + i * w, y, w, 26), names[i], i == on, i == names.Length - 1, delegate { pick(k); }); }
+      for (int i = 0; i < names.Length; i++) { int k = i; Chip(g, R(18 + i * w, y, w, 26), names[i], i == on, i == names.Length - 1, hint, delegate { pick(k); }); }
+    }
+
+    void DrawCpuHeat(Graphics g, double x, double y) {
+      if (CpuHeat.State == CpuHeat.Access.Missing) return;
+      bool ask = CpuHeat.State == CpuHeat.Access.Denied;
+      if (ask) { hits.Add(new Hit(R(x - 4, y, 62, 46), CpuHeat.Ask, "Shows the processor temperature. Windows asks for admin rights, one time only.")); }
+      Figure(g, x, y, ask ? "SHOW" : CpuHeat.Temp > 0 ? CpuHeat.Temp + "\u00b0C" : "...", "CPU heat");
+      if (ask && g != null) using (var p = new Pen(Ink.Fg)) g.DrawLine(p, S(x), S(y + 31), S(x + 50), S(y + 31));
+    }
+
+    void DrawHint(Graphics g, double y) {
+      if (g == null) return;
+      string t = hover >= 0 && hover < hits.Count ? hits[hover].Hint : "Hover a setting to see what it does.";
+      using (var f = Mono(10)) using (var b = new SolidBrush(Ink.Dim)) g.DrawString(t, f, b, new RectangleF(S(Col + 18), S(y), S(Col - 32), S(44)), StringFormat.GenericTypographic);
     }
 
     void DrawBattery(Graphics g) {
@@ -212,10 +230,10 @@ namespace Tramwatt {
       }
     }
 
-    int Hit(Rectangle r, Action a) { hits.Add(new KeyValuePair<Rectangle, Action>(r, delegate { a(); Settings.Save(); if (Changed != null) Changed(); })); return hits.Count - 1; }
+    int AddHit(Rectangle r, Action a, string hint) { hits.Add(new Hit(r, delegate { a(); Settings.Save(); if (Changed != null) Changed(); }, hint)); return hits.Count - 1; }
 
-    void Switch(Graphics g, double y, string label, bool on, Action a) {
-      int h = Hit(R(0, y - 3, Col, 25), a); if (g == null) return;
+    void Switch(Graphics g, double y, string label, bool on, string hint, Action a) {
+      int h = AddHit(R(0, y - 3, Col, 25), a, hint); if (g == null) return;
       Write(g, label, Mono(11), h == hover ? Ink.Fg : on ? Ink.Fg : Ink.Dim, 18, y + 1);
       var r = R(Col - 50, y + 1, 32, 15); int half = r.Width / 2;
       using (var p = new Pen(h == hover ? Ink.Fg : Ink.Dim)) g.DrawRectangle(p, r);
@@ -223,18 +241,18 @@ namespace Tramwatt {
       using (var b = new SolidBrush(on ? Ink.Acid : Ink.Dim)) g.FillRectangle(b, on ? r.X + half + 1 : r.X + 1, r.Y + 1, half - 1, r.Height - 1);
     }
 
-    void Chip(Graphics g, Rectangle r, string t, bool on, bool last, Action a) {
-      int h = Hit(r, a); if (g == null) return;
+    void Chip(Graphics g, Rectangle r, string t, bool on, bool last, string hint, Action a) {
+      int h = AddHit(r, a, hint); if (g == null) return;
       if (on) using (var b = new SolidBrush(Ink.Acid)) g.FillRectangle(b, r);
       else if (h == hover) Dither.Fill(g, r, Math.Max(1, S(1.5)), (x, y) => 0.2, x => Ink.Dim);
       using (var p = new Pen(Ink.Line)) g.DrawRectangle(p, r.X, r.Y, last ? r.Width - 1 : r.Width, r.Height);
       using (var f = Display(14)) using (var b = new SolidBrush(on ? Ink.Black : Ink.Fg)) using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center }) g.DrawString(t, f, b, r, sf);
     }
 
-    void Link(Graphics g, double x, double y, string t, Action a) {
+    void Link(Graphics g, double x, double y, string t, string hint, Action a) {
       int w; using (var f = Mono(11)) w = TextRenderer.MeasureText(t, f).Width;
       var r = new Rectangle(S(ox + x), S(y) - S(3), w, S(21));
-      hits.Add(new KeyValuePair<Rectangle, Action>(r, a)); bool h = hits.Count - 1 == hover;
+      hits.Add(new Hit(r, a, hint)); bool h = hits.Count - 1 == hover;
       if (g == null) return;
       using (var f = F("Cascadia Mono", 11, s, FontStyle.Underline)) using (var b = new SolidBrush(h ? Ink.Fg : Ink.Dim)) g.DrawString(t, f, b, S(ox + x), S(y), StringFormat.GenericTypographic);
     }

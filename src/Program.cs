@@ -12,12 +12,13 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Tramwatt")]
 [assembly: AssemblyProduct("Tramwatt")]
 [assembly: AssemblyCompany("Trameur")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace Tramwatt {
   static class Program {
     [STAThread] static int Main(string[] args) {
       if (args.Length == 2 && args[0] == "--charge-limit") return ChargeLimit.Write(args[1] == "on");
+      if (args.Length == 1 && args[0] == "--allow-cpu-heat") return CpuHeat.Allow();
       bool first;
       using (new Mutex(true, "Tramwatt.Trameur", out first)) {
         if (!first) { Listener.OpenRunning(); return 0; }
