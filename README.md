@@ -16,10 +16,12 @@ Tramwatt lives in the tray. The number is your battery. Click it to open the pan
 - Brightness, Windows power mode and CPU turbo, for battery and for AC
 - Real power draw, time left, and the last hour as a chart
 - On AC, CPU and GPU power and GPU temperature
+- CPU temperature on Intel laptops that share it. Click SHOW once, Windows asks for admin rights
 - Battery health and charge cycles
 - 80% charge limit on HP laptops that have it in the BIOS. On others, a reminder at 80%
 - Closes Intel Graphics Software on battery if you want. On my laptop this is the one that kept the RTX awake
 - Keeps the PC awake when you need it
+- Hover a setting and the panel tells you what it does
 
 ![panel on AC](docs/ac.png)
 
@@ -31,7 +33,7 @@ It follows the Windows light and dark theme.
 
 Tested on my HP OMEN MAX 16 (16-ah0xxx): Core Ultra 9 275HX, RTX 5090 Laptop, 64 GB of RAM, 2560x1600 OLED 240 Hz screen, 83 Wh battery (75 Wh left when full), Windows 11.
 
-On battery, screen at 60 Hz and 76% brightness, only a chat app open:
+On battery, screen at 60 Hz and 76% brightness, OMEN Gaming Hub in Eco mode, only a chat app open:
 
 | | Draw | Full charge lasts |
 |---|---|---|
@@ -58,6 +60,7 @@ One small exe. No service, no driver, no account, no network.
 - An app that is already open keeps the GPU until you close it and open it again
 - If your laptop is set to use only the NVIDIA GPU (MUX switch, discrete mode), the GPU drives the screen and can not sleep. Use hybrid mode
 - AMD Radeon laptop GPUs are not supported, the GPU part of the panel is hidden
+- If turbo changes nothing, the app of your laptop brand can be blocking it. OMEN Gaming Hub does it in Eco mode
 - AI tools that use CUDA are not blocked
 - To let an app use the GPU on battery, put a `#` in front of its line in the list (the link in the panel)
 - It never disables the GPU in Device Manager. I tried, my laptop went up to 42 W
