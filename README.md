@@ -1,0 +1,71 @@
+# Tramwatt
+
+Battery saver for gaming laptops. It keeps the NVIDIA GPU asleep when you are unplugged.
+
+![panel on battery](docs/battery.png)
+
+I have a big gaming laptop and I wanted to use it on my lap. Doing nothing, it was eating 27 to 62 W because one small app kept waking the RTX. With the GPU really asleep it sits around 11 W.
+
+Tramwatt lives in the tray. The number is your battery. Click it to open the panel.
+
+## What it does
+
+- Shows if the NVIDIA GPU is awake, and which app woke it
+- On battery, sends these apps to the integrated GPU. Plug the charger and they get their old setting back
+- Switches the laptop screen rate when you plug or unplug
+- Brightness, Windows power mode and CPU turbo, for battery and for AC
+- Real power draw, time left, and the last hour as a chart
+- On AC, CPU and GPU power and GPU temperature
+- Battery health and charge cycles
+- 80% charge limit on HP laptops that have it in the BIOS. On others, a reminder at 80%
+- Closes Intel Graphics Software on battery if you want. On my laptop this is the one that kept the RTX awake
+- Keeps the PC awake when you need it
+
+![panel on AC](docs/ac.png)
+
+It follows the Windows light and dark theme.
+
+![light theme](docs/light.png)
+
+## How much I gain
+
+Tested on my HP OMEN MAX 16 (16-ah0xxx): Core Ultra 9 275HX, RTX 5090 Laptop, 64 GB of RAM, 2560x1600 OLED 240 Hz screen, 83 Wh battery (75 Wh left when full), Windows 11.
+
+On battery, screen at 60 Hz and 76% brightness, only a chat app open:
+
+| | Draw | Full charge lasts |
+|---|---|---|
+| Windows alone, just after boot | 53 to 62 W | about 1h20 |
+| Windows alone, later | 27 to 28 W | about 2h40 |
+| GPU asleep with Tramwatt | 11 to 12 W | about 6h20 |
+
+The hours are calculated from the draw, I did not empty the battery each time. On my laptop Intel Graphics Software was the one keeping the RTX awake, so turn on its switch in the panel (it is off by default). If nothing wakes your GPU, you will gain much less.
+
+It is the only laptop I tested. Tell me if it works on yours.
+
+## Install
+
+You need Windows 11 and a laptop with an NVIDIA GPU. Without one the rest still works.
+
+Download `Tramwatt.exe` from the [releases](https://github.com/Trameur/tramwatt/releases), put it where you want and run it. It is not signed, so Windows can show a warning the first time.
+
+Or build it yourself: get the code, run `build.cmd`, then `bin\Tramwatt.exe`. It uses the compiler already in Windows, nothing to install.
+
+One small exe. No service, no driver, no account, no network.
+
+## Good to know
+
+- An app that is already open keeps the GPU until you close it and open it again
+- If your laptop is set to use only the NVIDIA GPU (MUX switch, discrete mode), the GPU drives the screen and can not sleep. Use hybrid mode
+- AMD Radeon laptop GPUs are not supported, the GPU part of the panel is hidden
+- AI tools that use CUDA are not blocked
+- To let an app use the GPU on battery, put a `#` in front of its line in the list (the link in the panel)
+- It never disables the GPU in Device Manager. I tried, my laptop went up to 42 W
+- The 80% limit changes a BIOS setting, so Windows asks for admin rights. If you change it in the BIOS yourself, the panel does not see it
+- No fan control and no manufacturer performance modes. They need undocumented commands that are different on each model
+
+Settings are in `%APPDATA%\Tramwatt`. Use Quit before you delete the app, so your apps get their old GPU setting back.
+
+## License
+
+MIT
