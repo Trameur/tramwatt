@@ -143,8 +143,9 @@ namespace Tramwatt {
 
       Label(g, 18, y, "Processor, " + source, Ink.Dim); y += 22;
       int mode = PowerPlan.Mode;
-      if (mode >= 0) { Chips(g, y, PowerPlan.ModeNames, mode, "Windows power mode. Saver is cooler and quieter, Performance is faster.", delegate(int i) { PowerPlan.Mode = i; }); y += 36; }
+      if (mode >= 0) { Chips(g, y, PowerPlan.ModeNames, mode, HpMode.On ? "Windows and HP power mode together. On AC, Performance is faster with louder fans." : "Windows power mode. Saver is cooler and quieter, Performance is faster.", delegate(int i) { PowerPlan.Mode = i; }); y += 36; }
       Switch(g, y, "Turbo", PowerPlan.Turbo(bat.OnAc), "Lets the processor go above its base speed when it needs to. Off is slower, but cooler and quieter.", delegate { PowerPlan.SetTurbo(bat.OnAc, !PowerPlan.Turbo(bat.OnAc)); }); y += 26;
+      if (HpMode.Supported) { Switch(g, y, "HP power modes", HpMode.On, "Performance also unlocks more power from the laptop, like OMEN Gaming Hub. Close that app first. Windows asks for admin rights once.", delegate { HpMode.Toggle(Redraw); }); y += 26; }
       return y + 10;
     }
 

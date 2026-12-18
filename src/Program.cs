@@ -12,13 +12,15 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Tramwatt")]
 [assembly: AssemblyProduct("Tramwatt")]
 [assembly: AssemblyCompany("Trameur")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace Tramwatt {
   static class Program {
     [STAThread] static int Main(string[] args) {
       if (args.Length == 2 && args[0] == "--charge-limit") return ChargeLimit.Write(args[1] == "on");
       if (args.Length == 1 && args[0] == "--allow-cpu-heat") return CpuHeat.Allow();
+      if (args.Length == 2 && args[0] == "--hp-modes") return HpMode.Setup(args[1] == "on");
+      if (args.Length == 2 && args[0] == "--hp-mode") return HpMode.Set(args[1]);
       bool first;
       using (new Mutex(true, "Tramwatt.Trameur", out first)) {
         if (!first) { Listener.OpenRunning(); return 0; }
@@ -36,7 +38,7 @@ namespace Tramwatt {
     readonly Gpu gpu = new Gpu();
     readonly Listener listener = new Listener();
     readonly Panel panel;
-    bool onAc, told, opening; bool? rateFor; string drawn; IntPtr handle;
+    bool onAc, told, opening, hpAgain = true; bool? rateFor; string drawn; IntPtr handle;
 
     public Tray() {
       Settings.Load();
@@ -54,7 +56,7 @@ namespace Tramwatt {
         Show(Cursor.Position);
       };
       tick.Tick += delegate { Refresh(); if (bat.OnAc != onAc) Apply(); };
-      settle.Tick += delegate { settle.Stop(); Apply(); };
+      settle.Tick += delegate { settle.Stop(); hpAgain = true; Apply(); };
       Health.Read();
       Refresh(); icon.Visible = true; tick.Start(); Apply();
     }
@@ -86,6 +88,9 @@ namespace Tramwatt {
       bool hold = bat.Present && !bat.OnAc && Settings.HoldGpu;
       if (hold || panel.Visible || opening) gpu.ReadUsers(hold);
       if (panel.Visible) panel.Invalidate();
+
+      // Windows mode decides the HP mode. The laptop refuses Performance on battery.
+      HpMode.Apply(bat.OnAc && PowerPlan.Mode == 2, hpAgain); hpAgain = false;
 
       if (!bat.OnAc) told = false;
       else if (Settings.TellAt80 && !ChargeLimit.Supported && !told && bat.Percent >= 80) { told = true; icon.ShowBalloonTip(8000, "Battery at " + bat.Percent + "%", "You can unplug now to keep it in good shape.", ToolTipIcon.None); }
