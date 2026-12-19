@@ -4,11 +4,12 @@ using System.Windows.Forms;
 
 namespace Tramwatt {
   // The laptop keeps its fans slow even at 100 degrees, OMEN Gaming Hub is what makes them go faster.
-  // Runs elevated, only on AC and only while it is hot. It never goes under the speed picked by the laptop.
+  // Runs elevated, while it is hot on AC or while the panel is open. On battery it only reads. It never goes under the speed picked by the laptop.
   // To give the fans back, stop sending orders: the laptop takes them after two minutes. Never send 0, it stops the fans.
   static class Fans {
     public const int StartAt = 78;
-    const int Max = 60, Every = 4000, KeepAlive = 45000, Cool = 70;
+    public const int Max = 60;
+    const int Every = 4000, KeepAlive = 45000, Cool = 70, Hot = 75;
     static readonly int[] Degrees = { 50, 55, 60, 65, 70, 75, 80, 85, 90 };
     static readonly int[] Cpu = { 19, 19, 21, 25, 29, 34, 39, 45, 60 }, Gpu = { 19, 21, 24, 27, 30, 36, 42, 51, 60 };   // hundreds of rpm
 
@@ -31,32 +32,42 @@ namespace Tramwatt {
         bool manual = false;
         var sensors = new Sensors(); var gpu = new Gpu();
         try {
-          int floor = 0, speed = 0, calm = 0; double cpu = 0; DateTime sent = DateTime.MinValue;
-          while (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online && AppRunning()) {
-            int t = CpuHeat.Now();
-            if (t <= 0) return 3;
-            cpu = cpu == 0 || t >= 95 ? t : (cpu + t) / 2;
-            gpu.ReadState(); sensors.Read(gpu.Awake);
-            int want = Want(cpu, sensors.GpuTemp);
+          using (var shared = FanSpeed.Create()) {
+            int floor = 0, speed = 0, calm = 0; double cpu = 0; DateTime sent = DateTime.MinValue;
+            while (AppRunning()) {
+              bool watched = FanSpeed.Watched, ac = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online;
+              if (!ac && !watched) return 0;
+              var now = HpMode.Send(0x2D, new byte[4]);
+              if (now == null || now.Length < 2) return 4;
+              int real = Math.Max(now[0], now[1]);
+              if (watched) FanSpeed.Write(shared, real);
 
-            if (!manual) {
-              var auto = HpMode.Send(0x2D, new byte[4]);
-              if (auto == null || auto.Length < 2) return 4;
-              floor = Math.Max(auto[0], auto[1]);
-              if (want > floor + 1) { manual = true; speed = floor; calm = 0; }
-              else if (cpu > Cool) calm = 0;
-              else if (++calm >= 30) return 0;
-            }
-            if (manual) {
-              int next = Math.Max(floor, Next(speed, want));
-              if (next != speed || (DateTime.UtcNow - sent).TotalMilliseconds > KeepAlive) {
-                if (!Set(next)) return 5;
-                speed = next; sent = DateTime.UtcNow;
+              if (!ac) manual = false;
+              else {
+                int t = CpuHeat.Now();
+                if (t <= 0) return 3;
+                cpu = cpu == 0 || t >= 95 ? t : (cpu + t) / 2;
+                gpu.ReadState(); sensors.Read(gpu.Awake && cpu >= 65);
+                int want = Want(cpu, sensors.GpuTemp);
+
+                if (!manual) {
+                  floor = real;
+                  if (want > floor + 1 && Math.Max(cpu, sensors.GpuTemp) >= Hot) { manual = true; speed = floor; calm = 0; }
+                  else if (cpu > Cool || watched) calm = 0;
+                  else if (++calm >= 30) return 0;
+                }
+                if (manual) {
+                  int next = Math.Max(floor, Next(speed, want));
+                  if (next != speed || (DateTime.UtcNow - sent).TotalMilliseconds > KeepAlive) {
+                    if (!Set(next)) return 5;
+                    speed = next; sent = DateTime.UtcNow;
+                  }
+                  calm = want < floor || Math.Max(cpu, sensors.GpuTemp) < Cool ? calm + 1 : 0;
+                  if (calm >= 8) { manual = false; calm = 0; }
+                }
               }
-              calm = want < floor ? calm + 1 : 0;
-              if (calm >= 8) { manual = false; calm = 0; }
+              Thread.Sleep(Every);
             }
-            Thread.Sleep(Every);
           }
           return 0;
         } catch (Exception) { return 1; }

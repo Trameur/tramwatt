@@ -37,12 +37,12 @@ namespace Tramwatt {
       MouseUp += delegate { if (dragging) PowerPlan.SetBrightness(bat.OnAc, level); dragging = false; };
       MouseClick += delegate(object o, MouseEventArgs e) { int h = At(e.Location); if (h >= 0) { hits[h].Run(); Invalidate(); } };
       live.Tick += delegate { Sample(); Invalidate(); };
-      VisibleChanged += delegate { if (Visible) { Sample(); live.Start(); } else { live.Stop(); Live.Clear(); Sensors.Close(); } };
+      VisibleChanged += delegate { if (Visible) { Sample(); live.Start(); } else { live.Stop(); Live.Clear(); Sensors.Close(); FanSpeed.Close(); } };
       CreateHandle();
     }
 
     void Sample() {
-      CpuHeat.Read();
+      CpuHeat.Read(); FanSpeed.Read();
       Sensors.Read(bat.OnAc && gpu.Awake);
       if (Sensors.CpuWatts <= 0) return;
       Live.Add(Sensors.CpuWatts + Sensors.GpuWatts); if (Live.Count > Battery.Bins) Live.RemoveAt(0);
@@ -98,6 +98,11 @@ namespace Tramwatt {
           Figure(g, 88, y + 14, bat.Watts > 0.5 ? Time(bat.Left) : "...", "left");
           Figure(g, 152, y + 14, bat.Watts > 0.5 ? Time(bat.FullCharge) : "...", "full charge");
           DrawCpuHeat(g, 236, y + 14);
+        }
+        if (HpMode.On) {
+          y += 58;
+          Figure(g, 18, y + 14, FanSpeed.Rpm < 0 ? "..." : FanSpeed.Percent + "%", "fans");
+          Figure(g, 86, y + 14, FanSpeed.Rpm < 0 ? "..." : FanSpeed.Rpm.ToString(), "rpm");
         }
         y += 74; DrawHistory(g, y); y += 68;
 
