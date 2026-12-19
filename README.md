@@ -17,7 +17,7 @@ Tramwatt lives in the tray. The number is your battery. Click it to open the pan
 - Real power draw, time left, and the last hour as a chart
 - On AC, CPU and GPU power and GPU temperature
 - CPU temperature on Intel laptops that share it. Click SHOW once, Windows asks for admin rights
-- HP power modes on the HP OMEN MAX 16 (board 8D41). Performance on AC gives the GPU its full power, 172 W and not 95 W in my test. The fans follow a faster curve when it is hot
+- HP power modes on the HP OMEN MAX 16 (board 8D41). Performance on AC gives the GPU its full power, 172 W and not 95 W in my test. The fans follow a faster curve when it is hot. The panel shows their speed, in percent and rpm
 - Battery health and charge cycles
 - 80% charge limit on HP laptops that have it in the BIOS. On others, a reminder at 80%
 - Closes Intel Graphics Software on battery if you want. On my laptop this is the one that kept the RTX awake
