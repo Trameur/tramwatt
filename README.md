@@ -17,7 +17,7 @@ Tramwatt lives in the tray. The number is your battery. Click it to open the pan
 - Real power draw, time left, and the last hour as a chart
 - On AC, CPU and GPU power and GPU temperature
 - CPU temperature on Intel laptops that share it. Click SHOW once, Windows asks for admin rights
-- HP power modes on the HP OMEN MAX 16 (board 8D41), so you do not need OMEN Gaming Hub for that. Performance on AC, Balanced the rest of the time. New in 1.2, I did not measure the gain yet
+- HP power modes on the HP OMEN MAX 16 (board 8D41). Performance on AC gives the GPU its full power, 172 W and not 95 W in my test. The fans follow a faster curve when it is hot
 - Battery health and charge cycles
 - 80% charge limit on HP laptops that have it in the BIOS. On others, a reminder at 80%
 - Closes Intel Graphics Software on battery if you want. On my laptop this is the one that kept the RTX awake
@@ -66,8 +66,10 @@ One small exe. No service, no driver, no account, no network.
 - To let an app use the GPU on battery, put a `#` in front of its line in the list (the link in the panel)
 - It never disables the GPU in Device Manager. I tried, my laptop went up to 42 W
 - The 80% limit changes a BIOS setting, so Windows asks for admin rights. If you change it in the BIOS yourself, the panel does not see it
-- No fan control, the laptop does it alone. HP power modes are only on the one board I tested
-- HP power modes need admin rights once. It puts a locked copy in Program Files and two scheduled tasks. Turn the switch off to remove them
+- Fans and HP power modes are only on the one board I tested. No custom fan curve yet
+- Without OMEN Gaming Hub this laptop keeps its fans at about 3800 rpm, even with the processor at 100°C. Tramwatt makes them go up to 6000 rpm on AC. If it closes, the laptop takes its fans back after about two minutes
+- With turbo on, the processor still goes to 95 to 100°C in a heavy game. If it stays at 100°C for 30 seconds, turbo is paused
+- HP power modes need admin rights once. It puts a locked copy in Program Files and three scheduled tasks. Turn the switch off to remove them. After an update, turn it on again
 - OMEN Gaming Hub in Eco mode also writes a 60 FPS limit in the NVIDIA settings, and it stays when you close the app. Check Max Frame Rate in the NVIDIA app
 
 Settings are in `%APPDATA%\Tramwatt`. Use Quit before you delete the app, so your apps get their old GPU setting back.
