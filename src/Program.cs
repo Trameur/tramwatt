@@ -12,7 +12,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Tramwatt")]
 [assembly: AssemblyProduct("Tramwatt")]
 [assembly: AssemblyCompany("Trameur")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace Tramwatt {
   static class Program {
@@ -21,6 +21,7 @@ namespace Tramwatt {
       if (args.Length == 1 && args[0] == "--allow-cpu-heat") return CpuHeat.Allow();
       if (args.Length == 2 && args[0] == "--hp-modes") return HpMode.Setup(args[1] == "on");
       if (args.Length == 2 && args[0] == "--hp-mode") return HpMode.Set(args[1]);
+      if (args.Length == 1 && args[0] == "--hp-fans") return Fans.Run();
       bool first;
       using (new Mutex(true, "Tramwatt.Trameur", out first)) {
         if (!first) { Listener.OpenRunning(); return 0; }
@@ -33,12 +34,12 @@ namespace Tramwatt {
 
   class Tray : ApplicationContext {
     readonly NotifyIcon icon = new NotifyIcon();
-    readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 20000 }, settle = new System.Windows.Forms.Timer { Interval = 3000 };
+    readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 20000 }, settle = new System.Windows.Forms.Timer { Interval = 3000 }, heat = new System.Windows.Forms.Timer { Interval = 5000 };
     readonly Battery bat = new Battery();
     readonly Gpu gpu = new Gpu();
     readonly Listener listener = new Listener();
     readonly Panel panel;
-    bool onAc, told, opening, hpAgain = true; bool? rateFor; string drawn; IntPtr handle;
+    bool onAc, told, opening, hpAgain = true; DateTime fansAt; bool? rateFor; string drawn; IntPtr handle;
 
     public Tray() {
       Settings.Load();
@@ -57,8 +58,10 @@ namespace Tramwatt {
       };
       tick.Tick += delegate { Refresh(); if (bat.OnAc != onAc) Apply(); };
       settle.Tick += delegate { settle.Stop(); hpAgain = true; Apply(); };
+      heat.Tick += delegate { Heat(); };
+      HeatGuard.ResumeTurbo(); CpuHeat.Read();
       Health.Read();
-      Refresh(); icon.Visible = true; tick.Start(); Apply();
+      Refresh(); icon.Visible = true; tick.Start(); heat.Start(); Apply();
     }
 
     void Apply() {
@@ -80,6 +83,18 @@ namespace Tramwatt {
       Refresh();
     }
 
+    void Heat() {
+      if (!bat.OnAc || !(HpMode.On || HeatGuard.Level > 0 || PowerPlan.Turbo(true))) return;
+      if (HpMode.On && CpuHeat.Temp >= Fans.StartAt && (DateTime.UtcNow - fansAt).TotalSeconds > 30) { fansAt = DateTime.UtcNow; HpMode.StartFans(); }
+      if (CpuHeat.State == CpuHeat.Access.Ok && HeatGuard.Step(CpuHeat.Temp)) {
+        if (HeatGuard.Level == 0) HeatGuard.ResumeTurbo(); else HeatGuard.PauseTurbo();
+        if (HeatGuard.Level == 1) icon.ShowBalloonTip(8000, "Processor at " + CpuHeat.Temp + "\u00b0C", "Turbo is paused until it cools down. Check what is using the processor.", ToolTipIcon.None);
+        Refresh();
+      }
+      if (Settings.TurboPaused && PowerPlan.Turbo(true)) { Settings.TurboPaused = false; Settings.Save(); }
+      CpuHeat.Read();
+    }
+
     void Refresh() {
       using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
         Ink.Dark = k == null || Convert.ToInt32(k.GetValue("SystemUsesLightTheme") ?? 0) == 0;
@@ -89,8 +104,8 @@ namespace Tramwatt {
       if (hold || panel.Visible || opening) gpu.ReadUsers(hold);
       if (panel.Visible) panel.Invalidate();
 
-      // Windows mode decides the HP mode. The laptop refuses Performance on battery.
-      HpMode.Apply(bat.OnAc && PowerPlan.Mode == 2, hpAgain); hpAgain = false;
+      // Windows mode decides the HP mode. Performance only on AC, and only if the processor heat can be watched.
+      HpMode.Apply(bat.OnAc && PowerPlan.Mode == 2 && CpuHeat.State == CpuHeat.Access.Ok && HeatGuard.Level < 2, hpAgain); hpAgain = false;
 
       if (!bat.OnAc) told = false;
       else if (Settings.TellAt80 && !ChargeLimit.Supported && !told && bat.Percent >= 80) { told = true; icon.ShowBalloonTip(8000, "Battery at " + bat.Percent + "%", "You can unplug now to keep it in good shape.", ToolTipIcon.None); }
@@ -122,7 +137,7 @@ namespace Tramwatt {
       }
     }
 
-    void Quit() { gpu.Release(); icon.Visible = false; ExitThread(); }
+    void Quit() { HpMode.Leave(); HeatGuard.ResumeTurbo(); gpu.Release(); icon.Visible = false; ExitThread(); }
 
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);

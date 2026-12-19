@@ -19,14 +19,19 @@ namespace Tramwatt {
       if (State == Access.Missing || Interlocked.Exchange(ref busy, 1) == 1) return;
       ThreadPool.QueueUserWorkItem(delegate {
         try {
-          int max = 0;
-          using (var s = new ManagementObjectSearcher(Scope, "SELECT Temperature FROM " + Class)) using (var list = s.Get())
-            foreach (ManagementObject o in list) using (o) { int t = Convert.ToInt32(o["Temperature"]); if (t > max && t < 130) max = t; }
+          int max = Now();
           Temp = max; State = max > 0 ? Access.Ok : Access.Missing;
         } catch (ManagementException e) { State = e.ErrorCode == ManagementStatus.AccessDenied ? Access.Denied : Access.Missing; }
         catch (Exception) { State = Access.Missing; }
         busy = 0;
       });
+    }
+
+    public static int Now() {
+      int max = 0;
+      using (var s = new ManagementObjectSearcher(Scope, "SELECT Temperature FROM " + Class)) using (var list = s.Get())
+        foreach (ManagementObject o in list) using (o) { int t = Convert.ToInt32(o["Temperature"]); if (t > max && t < 130) max = t; }
+      return max;
     }
 
     public static void Ask() {

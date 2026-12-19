@@ -1,0 +1,74 @@
+using System;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace Tramwatt {
+  // The laptop keeps its fans slow even at 100 degrees, OMEN Gaming Hub is what makes them go faster.
+  // Runs elevated, only on AC and only while it is hot. It never goes under the speed picked by the laptop.
+  // To give the fans back, stop sending orders: the laptop takes them after two minutes. Never send 0, it stops the fans.
+  static class Fans {
+    public const int StartAt = 78;
+    const int Max = 60, Every = 4000, KeepAlive = 45000, Cool = 70;
+    static readonly int[] Degrees = { 50, 55, 60, 65, 70, 75, 80, 85, 90 };
+    static readonly int[] Cpu = { 19, 19, 21, 25, 29, 34, 39, 45, 60 }, Gpu = { 19, 21, 24, 27, 30, 36, 42, 51, 60 };   // hundreds of rpm
+
+    public static int Curve(int[] speeds, double t) {
+      if (t <= Degrees[0]) return speeds[0];
+      for (int i = 1; i < Degrees.Length; i++)
+        if (t < Degrees[i]) return (int)Math.Ceiling(speeds[i - 1] + (speeds[i] - speeds[i - 1]) * (t - Degrees[i - 1]) / (Degrees[i] - Degrees[i - 1]));
+      return Max;
+    }
+    public static int Want(double cpu, double gpu) { return Math.Max(Curve(Cpu, cpu), gpu > 0 ? Curve(Gpu, gpu) : 0); }
+
+    // Up at once, down slowly
+    public static int Next(int now, int want) { return want >= now ? want : Math.Max(want, now - 1); }
+
+    public static int Run() {
+      if (!HpMode.Supported) return 2;
+      bool first;
+      using (new Mutex(true, "Tramwatt.Fans", out first)) {
+        if (!first) return 0;
+        bool manual = false;
+        var sensors = new Sensors(); var gpu = new Gpu();
+        try {
+          int floor = 0, speed = 0, calm = 0; double cpu = 0; DateTime sent = DateTime.MinValue;
+          while (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online && AppRunning()) {
+            int t = CpuHeat.Now();
+            if (t <= 0) return 3;
+            cpu = cpu == 0 || t >= 95 ? t : (cpu + t) / 2;
+            gpu.ReadState(); sensors.Read(gpu.Awake);
+            int want = Want(cpu, sensors.GpuTemp);
+
+            if (!manual) {
+              var auto = HpMode.Send(0x2D, new byte[4]);
+              if (auto == null || auto.Length < 2) return 4;
+              floor = Math.Max(auto[0], auto[1]);
+              if (want > floor + 1) { manual = true; speed = floor; calm = 0; }
+              else if (cpu > Cool) calm = 0;
+              else if (++calm >= 30) return 0;
+            }
+            if (manual) {
+              int next = Math.Max(floor, Next(speed, want));
+              if (next != speed || (DateTime.UtcNow - sent).TotalMilliseconds > KeepAlive) {
+                if (!Set(next)) return 5;
+                speed = next; sent = DateTime.UtcNow;
+              }
+              calm = want < floor ? calm + 1 : 0;
+              if (calm >= 8) { manual = false; calm = 0; }
+            }
+            Thread.Sleep(Every);
+          }
+          return 0;
+        } catch (Exception) { return 1; }
+        finally { sensors.Close(); if (!AppRunning()) HpMode.Set("balanced"); }
+      }
+    }
+
+    static bool Set(int speed) {
+      if (speed < Cpu[0] || speed > Max) return false;
+      return HpMode.Send(0x10, new byte[4]) != null && HpMode.Send(0x27, new byte[4]) != null && HpMode.Send(0x2E, new byte[] { (byte)speed, (byte)speed, 0, 0 }) != null;
+    }
+
+    static bool AppRunning() { try { using (Mutex.OpenExisting("Tramwatt.Trameur")) return true; } catch (WaitHandleCannotBeOpenedException) { return false; } }
+  }
+}
