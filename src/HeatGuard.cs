@@ -1,7 +1,7 @@
 using System;
 
 namespace Tramwatt {
-  // Last resort, when the fans at full speed are not enough: turbo goes off, then HP performance too. Both come back after one minute of cool.
+  // Last resort, when the fans at full speed and less processor power are not enough: turbo goes off, then HP performance too. Both come back after one minute of cool.
   static class HeatGuard {
     public const int Limit = 100, Safe = 80;
     const int HotReads = 6, CoolReads = 12, Wait = 3;   // one read every 5 seconds

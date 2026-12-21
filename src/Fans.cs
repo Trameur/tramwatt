@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 namespace Tramwatt {
   // The laptop keeps its fans slow even at 100 degrees, OMEN Gaming Hub is what makes them go faster.
-  // Runs elevated, while it is hot on AC or while the panel is open. On battery it only reads. It never goes under the speed picked by the laptop.
+  // Runs elevated, while it is hot on AC, while the panel is open, or in HP performance and custom to keep the processor power. On battery it only reads. It never goes under the speed picked by the laptop.
   // To give the fans back, stop sending orders: the laptop takes them after two minutes. Never send 0, it stops the fans.
   static class Fans {
     public const int StartAt = 78;
@@ -29,7 +29,7 @@ namespace Tramwatt {
       bool first;
       using (new Mutex(true, "Tramwatt.Fans", out first)) {
         if (!first) return 0;
-        bool manual = false;
+        bool manual = false, power = false; DateTime alive = DateTime.MinValue;
         var sensors = new Sensors(); var gpu = new Gpu();
         try {
           using (var shared = FanSpeed.Create()) {
@@ -46,6 +46,11 @@ namespace Tramwatt {
               else {
                 int t = CpuHeat.Now();
                 if (t <= 0) return 3;
+                if (PowerMode()) {
+                  if (!power) { if (HpMode.Set(Settings.Custom ? "custom" : "performance") != 0) return 6; power = true; alive = DateTime.UtcNow; CpuPower.Forget(); }
+                  else if ((DateTime.UtcNow - alive).TotalMilliseconds > KeepAlive) { if (!HpMode.KeepAlive()) return 6; alive = DateTime.UtcNow; }
+                  if (!CpuPower.Watch(t)) return 5;
+                } else { power = false; CpuPower.Forget(); }
                 cpu = cpu == 0 || t >= 95 ? t : (cpu + t) / 2;
                 gpu.ReadState(); sensors.Read(gpu.Awake && cpu >= 65);
                 int want = Want(cpu, sensors.GpuTemp);
@@ -53,7 +58,7 @@ namespace Tramwatt {
                 if (!manual) {
                   floor = real;
                   if (want > floor + 1 && Math.Max(cpu, sensors.GpuTemp) >= Hot) { manual = true; speed = floor; calm = 0; }
-                  else if (cpu > Cool || watched) calm = 0;
+                  else if (cpu > Cool || watched || power) calm = 0;
                   else if (++calm >= 30) return 0;
                 }
                 if (manual) {
@@ -71,14 +76,23 @@ namespace Tramwatt {
           }
           return 0;
         } catch (Exception) { return 1; }
-        finally { sensors.Close(); if (!AppRunning()) HpMode.Set("balanced"); }
+        finally { sensors.Close(); if (!AppRunning()) HpMode.Set("balanced"); else if (PowerMode()) CpuPower.Release(); }
       }
     }
 
     static bool Set(int speed) {
       if (speed < Cpu[0] || speed > Max) return false;
-      return HpMode.Send(0x10, new byte[4]) != null && HpMode.Send(0x27, new byte[4]) != null && HpMode.Send(0x2E, new byte[] { (byte)speed, (byte)speed, 0, 0 }) != null;
+      return HpMode.KeepAlive() && HpMode.Send(0x27, new byte[4]) != null && HpMode.Send(0x2E, new byte[] { (byte)speed, (byte)speed, 0, 0 }) != null;
     }
+
+    // HP performance or custom, and the heat guard did not take over
+    static bool PowerMode() {
+      try { Settings.Load(); } catch (System.IO.IOException) { }
+      return SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online && PowerPlan.Mode == 2 && PowerPlan.Turbo(true) && !Settings.TurboPaused;
+    }
+
+    // Asked by the normal copy
+    public static bool Running { get { try { using (Mutex.OpenExisting("Tramwatt.Fans", System.Security.AccessControl.MutexRights.Synchronize)) return true; } catch (WaitHandleCannotBeOpenedException) { return false; } catch (UnauthorizedAccessException) { return true; } } }
 
     static bool AppRunning() { try { using (Mutex.OpenExisting("Tramwatt.Trameur")) return true; } catch (WaitHandleCannotBeOpenedException) { return false; } }
   }

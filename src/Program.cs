@@ -12,7 +12,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Tramwatt")]
 [assembly: AssemblyProduct("Tramwatt")]
 [assembly: AssemblyCompany("Trameur")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace Tramwatt {
   static class Program {
@@ -61,7 +61,7 @@ namespace Tramwatt {
       heat.Tick += delegate { Heat(); };
       HeatGuard.ResumeTurbo(); CpuHeat.Read();
       Health.Read();
-      Refresh(); icon.Visible = true; tick.Start(); heat.Start(); Apply();
+      Refresh(); icon.Visible = true; tick.Start(); heat.Start(); Apply(); settle.Start();
     }
 
     void Apply() {
@@ -85,7 +85,7 @@ namespace Tramwatt {
 
     void Heat() {
       if (!bat.OnAc || !(HpMode.On || HeatGuard.Level > 0 || PowerPlan.Turbo(true))) return;
-      if (HpMode.On && CpuHeat.Temp >= Fans.StartAt && (DateTime.UtcNow - fansAt).TotalSeconds > 30) { fansAt = DateTime.UtcNow; HpMode.StartFans(); }
+      if (HpMode.On && (CpuHeat.Temp >= Fans.StartAt || HpMode.Powered) && (DateTime.UtcNow - fansAt).TotalSeconds > 30 && !Fans.Running) { fansAt = DateTime.UtcNow; HpMode.StartFans(); }
       if (CpuHeat.State == CpuHeat.Access.Ok && HeatGuard.Step(CpuHeat.Temp)) {
         if (HeatGuard.Level == 0) HeatGuard.ResumeTurbo(); else HeatGuard.PauseTurbo();
         if (HeatGuard.Level == 1) icon.ShowBalloonTip(8000, "Processor at " + CpuHeat.Temp + "\u00b0C", "Turbo is paused until it cools down. Check what is using the processor.", ToolTipIcon.None);
@@ -105,7 +105,9 @@ namespace Tramwatt {
       if (panel.Visible) panel.Invalidate();
 
       // Windows mode decides the HP mode. Performance only on AC, and only if the processor heat can be watched.
-      HpMode.Apply(bat.OnAc && PowerPlan.Mode == 2 && CpuHeat.State == CpuHeat.Access.Ok && HeatGuard.Level < 2, hpAgain); hpAgain = false;
+      if (!bat.OnAc || CpuHeat.State != CpuHeat.Access.Unknown) {
+        HpMode.Apply(bat.OnAc && PowerPlan.Mode == 2 && CpuHeat.State == CpuHeat.Access.Ok && HeatGuard.Level < 2, hpAgain); hpAgain = false;
+      }
 
       if (TurboLock.JustLocked() && bat.OnAc) icon.ShowBalloonTip(8000, "Turbo is locked", "The app of your laptop went to Eco mode. Pick another mode there to get the full speed back.", ToolTipIcon.None);
 

@@ -11,6 +11,7 @@ using System.Windows.Forms;
 namespace Tramwatt {
   class Panel : Form {
     static readonly bool Intel = (Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "").Contains("GenuineIntel");
+    static readonly string[] PowerNames = { "SAVER", "BALANCED", "PERF", "CUSTOM" };
     const int Col = 310, W = Col * 2;
     readonly Battery bat; readonly Gpu gpu;
     struct Hit { public Rectangle Area; public Action Run; public string Hint; public Hit(Rectangle r, Action a, string h) { Area = r; Run = a; Hint = h ?? ""; } }
@@ -22,7 +23,8 @@ namespace Tramwatt {
     public readonly List<double> Live = new List<double>();
     readonly Timer live = new Timer { Interval = 2000 };
     float s = 1; int hover = -1; double ox;
-    Rectangle slider; bool dragging; int level = -1; DateTime lastSet;
+    class Bar { public Rectangle Area; public int Min, Max, Step, Value; public Action<int> Move; public Action Done; }
+    readonly List<Bar> bars = new List<Bar>(); int held = -1, level = -1; DateTime lastSet;
 
     public Panel(Battery b, Gpu g) {
       bat = b; gpu = g;
@@ -32,10 +34,10 @@ namespace Tramwatt {
       KeyDown += delegate(object o, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
       MouseMove += delegate(object o, MouseEventArgs e) { int h = At(e.Location); if (h != hover) { hover = h; Cursor = h < 0 ? Cursors.Default : Cursors.Hand; Invalidate(); } };
       MouseLeave += delegate { hover = -1; Invalidate(); };
-      MouseDown += delegate(object o, MouseEventArgs e) { if (slider.Contains(e.Location)) { dragging = true; Drag(e.X); } };
-      MouseMove += delegate(object o, MouseEventArgs e) { if (dragging) Drag(e.X); };
-      MouseUp += delegate { if (dragging) PowerPlan.SetBrightness(bat.OnAc, level); dragging = false; };
-      MouseClick += delegate(object o, MouseEventArgs e) { int h = At(e.Location); if (h >= 0) { hits[h].Run(); Invalidate(); } };
+      MouseDown += delegate(object o, MouseEventArgs e) { held = bars.FindIndex(b1 => b1.Area.Contains(e.Location)); if (held >= 0) Drag(e.X); };
+      MouseMove += delegate(object o, MouseEventArgs e) { if (held >= 0) Drag(e.X); };
+      MouseUp += delegate { if (held >= 0 && held < bars.Count) bars[held].Done(); held = -1; };
+      MouseClick += delegate(object o, MouseEventArgs e) { int h = At(e.Location); if (h >= 0) { hits[h].Run(); Fit(); } };
       live.Tick += delegate { Sample(); Invalidate(); };
       VisibleChanged += delegate { if (Visible) { Sample(); live.Start(); } else { live.Stop(); Live.Clear(); Sensors.Close(); FanSpeed.Close(); } };
       CreateHandle();
@@ -49,11 +51,19 @@ namespace Tramwatt {
     }
 
     void Drag(int x) {
-      int v = (int)Math.Round(100.0 * (x - slider.X) / slider.Width / 5) * 5; v = Math.Max(0, Math.Min(100, v));
-      if (v == level) return;
-      level = v; Invalidate();
+      if (held >= bars.Count) return;
+      var b = bars[held];
+      int v = (int)Math.Round((b.Min + (double)(b.Max - b.Min) * (x - b.Area.X) / b.Area.Width) / b.Step) * b.Step; v = Math.Max(b.Min, Math.Min(b.Max, v));
+      if (v == b.Value) return;
+      b.Value = v; b.Move(v); Invalidate();
+    }
+
+    void Dim(int v) {
+      level = v;
       if ((DateTime.UtcNow - lastSet).TotalMilliseconds > 250) { lastSet = DateTime.UtcNow; PowerPlan.SetBrightness(bat.OnAc, v); }
     }
+
+    void SendPower() { Settings.Save(); HpMode.Renew(); if (Changed != null) Changed(); }
 
     int At(Point p) { return hits.FindIndex(h => h.Area.Contains(p)); }
     public void SetScale(float scale) { s = scale; Size = new Size(S(W), Draw(null)); }
@@ -77,7 +87,7 @@ namespace Tramwatt {
 
     // Draws when g is set, and always returns the height
     int Draw(Graphics g) {
-      hits.Clear(); slider = Rectangle.Empty; ox = 0;
+      hits.Clear(); bars.Clear(); ox = 0;
       if (g != null) { g.Clear(Ink.Bg); g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit; }
       double l = LeftColumn(g), r; ox = Col; r = RightColumn(g); ox = 0;
       double bottom = Math.Max(l, r + 50); int h = S(bottom); DrawHint(g, bottom - 46);
@@ -137,8 +147,8 @@ namespace Tramwatt {
       y += 14;
       string source = bat.OnAc ? "on AC" : "on battery";
       Label(g, 18, y, "Laptop screen, " + source, Ink.Dim); y += 22;
-      if (!dragging) level = PowerPlan.Brightness(bat.OnAc);
-      if (level >= 0) { Aside(g, y - 22, level + "%"); Slider(g, y); y += 26; }
+      if (held < 0) level = PowerPlan.Brightness(bat.OnAc);
+      if (level >= 0) { Aside(g, y - 22, level + "%"); Slider(g, y, 0, 100, level, Dim, delegate { PowerPlan.SetBrightness(bat.OnAc, level); }); y += 26; }
       if (Rates.Count > 1) {
         var names = Rates.ConvertAll(x => x.ToString()).ToArray();
         Chips(g, y, names, Rates.IndexOf(Hz), "Times per second the screen refreshes. Low saves battery, high is smoother.", delegate(int i) { if (bat.OnAc) Settings.AcHz = Rates[i]; else Settings.BatteryHz = Rates[i]; LaptopScreen.Set(LaptopScreen.Device(), Rates[i]); }); y += 36;
@@ -148,14 +158,28 @@ namespace Tramwatt {
 
       Label(g, 18, y, "Processor, " + source, Ink.Dim); y += 22;
       int mode = PowerPlan.Mode;
-      if (mode >= 0) { Chips(g, y, PowerPlan.ModeNames, mode, HpMode.On ? "Windows and HP power mode together. On AC, Performance is faster with louder fans." : "Windows power mode. Saver is cooler and quieter, Performance is faster.", delegate(int i) { PowerPlan.Mode = i; }); y += 36; }
+      bool power = HpMode.On && bat.OnAc, custom = power && mode == 2 && Settings.Custom;
+      if (mode >= 0) { Chips(g, y, power ? PowerNames : PowerPlan.ModeNames, custom ? 3 : mode, power ? "Windows and HP power mode together. Perf gives all the power and gets hot. In Custom you pick the watts." : "Windows power mode. Saver is cooler and quieter, Performance is faster.", delegate(int i) { if (power) Settings.Custom = i == 3; PowerPlan.Mode = Math.Min(i, 2); }); y += 36; }
+      if (custom) {
+        Label(g, 18, y, "Power, long load", Ink.Dim); Aside(g, y, CpuPower.Clamp(Settings.CpuLong) + " W"); y += 18;
+        Slider(g, y, CpuPower.Min, CpuPower.Max, CpuPower.Clamp(Settings.CpuLong), delegate(int v) { Settings.CpuLong = v; Settings.CpuShort = Math.Max(v, Settings.CpuShort); }, SendPower); y += 26;
+        Label(g, 18, y, "Power, short burst", Ink.Dim); Aside(g, y, CpuPower.Clamp(Settings.CpuShort) + " W"); y += 18;
+        Slider(g, y, CpuPower.Min, CpuPower.Max, CpuPower.Clamp(Settings.CpuShort), delegate(int v) { Settings.CpuShort = v; Settings.CpuLong = Math.Min(v, Settings.CpuLong); }, SendPower); y += 28;
+      }
       bool locked = TurboLock.On, paused = bat.OnAc && Settings.TurboPaused;
       Switch(g, y, locked ? "Turbo, locked by " + (HpMode.Supported ? "OMEN Hub" : "the laptop") : paused ? "Turbo, paused, too hot" : "Turbo", PowerPlan.Turbo(bat.OnAc) && !locked, locked ? "The app of your laptop is in Eco mode. Pick another mode there. If nothing changes, end it in Task Manager and open it again." : paused ? "Paused because the processor stayed at " + HeatGuard.Limit + "\u00b0C. It comes back when it is cool." : "Lets the processor go above its base speed when it needs to. Off is slower, but cooler and quieter. On AC it pauses if the processor stays at 100\u00b0C.", delegate { PowerPlan.SetTurbo(bat.OnAc, !PowerPlan.Turbo(bat.OnAc)); }); y += 26;
       if (HpMode.Supported) { Switch(g, y, "HP power modes", HpMode.On, "On AC, Performance gives the GPU its full power, and the fans go faster when it is hot. Close that app first. Windows asks for admin rights once.", delegate { HpMode.Toggle(Redraw); }); y += 26; }
       return y + 10;
     }
 
-    void Redraw() { if (IsHandleCreated) BeginInvoke(new Action(delegate { if (Visible) { Size = new Size(S(W), Draw(null)); Invalidate(); } })); }
+    void Redraw() { if (IsHandleCreated) BeginInvoke(new Action(delegate { if (Visible) Fit(); })); }
+
+    // The height changes with the mode. Near the taskbar the panel grows up, not under it.
+    void Fit() {
+      int h = Draw(null), bottom = Bottom; var a = System.Windows.Forms.Screen.FromControl(this).WorkingArea;
+      if (h != Height) SetBounds(Left, Top > a.Top + S(12) ? Math.Max(a.Top, bottom - h) : Top, S(W), h);
+      Invalidate();
+    }
 
     void Aside(Graphics g, double y, string t) {
       if (g == null) return;
@@ -163,11 +187,12 @@ namespace Tramwatt {
       Write(g, t, Mono(10), Ink.Dim, Col - 18 - w, y);
     }
 
-    void Slider(Graphics g, double y) {
-      slider = R(18, y, Col - 36, 16); if (g == null) return;
-      int cell = Math.Max(1, S(2)); double edge = slider.Width / cell * level / 100.0;
-      Dither.Fill(g, slider, cell, (x, yy) => x < edge ? 0.25 + 0.75 * x / Math.Max(1, edge) : 0, x => Ink.Fg);
-      using (var p = new Pen(Ink.Line)) g.DrawRectangle(p, slider);
+    void Slider(Graphics g, double y, int min, int max, int value, Action<int> move, Action done) {
+      var r = R(18, y, Col - 36, 16);
+      bars.Add(new Bar { Area = r, Min = min, Max = max, Step = 5, Value = value, Move = move, Done = done }); if (g == null) return;
+      int cell = Math.Max(1, S(2)); double edge = r.Width / cell * (value - min) / (double)(max - min);
+      Dither.Fill(g, r, cell, (x, yy) => x < edge ? 0.25 + 0.75 * x / Math.Max(1, edge) : 0, x => Ink.Fg);
+      using (var p = new Pen(Ink.Line)) g.DrawRectangle(p, r);
     }
 
     void Chips(Graphics g, double y, string[] names, int on, string hint, Action<int> pick) {

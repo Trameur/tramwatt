@@ -10,14 +10,14 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 namespace Tramwatt {
-  // HP thermal mode, same command as OMEN Gaming Hub and the Linux hp-wmi driver. Only two modes, only on boards that were tested.
+  // HP thermal mode, same command as OMEN Gaming Hub and the Linux hp-wmi driver. Only the modes below, only on boards that were tested.
   // It needs admin rights, so Setup() runs once elevated: it puts a copy in Program Files and makes one scheduled task per mode, and one for the fans.
   static class HpMode {
     static readonly string[] Boards = { "8D41" };
-    static readonly string[] Names = { "balanced", "performance" }, All = { "balanced", "performance", "fans" };
-    static readonly byte[] Codes = { 0x30, 0x31 };
+    static readonly string[] Names = { "balanced", "performance", "custom" }, All = { "balanced", "performance", "custom", "fans" };
+    static readonly byte[] Codes = { 0x30, 0x31, 0x31 };
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tramwatt"), Helper = Path.Combine(Folder, "Tramwatt.exe");
-    static int last = -1; static bool? ready;
+    static volatile int last = -1; static bool? ready; static readonly object gate = new object();
 
     public static readonly bool Supported = Array.IndexOf(Boards, Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "BaseBoardProduct", "") as string) >= 0;
     public static bool On { get { return Supported && Settings.HpModes && Ready; } }
@@ -25,13 +25,19 @@ namespace Tramwatt {
     static bool Ready { get { if (ready == null) ready = File.Exists(Helper) && FileVersionInfo.GetVersionInfo(Helper).FileVersion == Application.ProductVersion; return ready.Value; } }
 
     public static void Apply(bool performance, bool force) {
-      int want = performance ? 1 : 0;
+      int want = !performance ? 0 : Settings.Custom ? 2 : 1;
       if (!On || (!force && want == last)) return;
       last = want;
-      ThreadPool.QueueUserWorkItem(delegate { Tasks("/run /tn \"Tramwatt\\" + Names[want] + "\""); });
+      // One order at a time and only the last one asked, or an old mode could arrive after the new one
+      ThreadPool.QueueUserWorkItem(delegate { lock (gate) { if (want != last) return; Tasks("/run /tn \"Tramwatt\\" + Names[want] + "\""); Thread.Sleep(1500); } });
     }
 
-    public static void Leave() { if (On && last == 1) Tasks("/run /tn \"Tramwatt\\" + Names[0] + "\""); }
+    // Sends the mode again at the next refresh, for new slider values
+    public static void Renew() { last = -1; }
+
+    public static bool Powered { get { return On && last > 0; } }
+
+    public static void Leave() { if (On && last > 0) Tasks("/run /tn \"Tramwatt\\" + Names[0] + "\""); }
 
     public static void StartFans() { if (On) ThreadPool.QueueUserWorkItem(delegate { Tasks("/run /tn \"Tramwatt\\fans\""); }); }
 
@@ -53,15 +59,24 @@ namespace Tramwatt {
     public static int Set(string name) {
       int i = Array.IndexOf(Names, name);
       if (!Supported || i < 0) return 2;
-      try {
+      using (var turn = new Mutex(false, "Tramwatt.Mode")) try {
+        try { if (!turn.WaitOne(20000)) return 7; } catch (AbandonedMutexException) { }
+        Settings.Load(); Settings.Custom = i == 2;
+        if (i > 0 && !KeepAlive()) return 8;
         if (Send(0x1A, new byte[] { 0xFF, Codes[i], 0, 0 }) == null) return 3;
         // Extra GPU power, only for performance. The last byte is the GPU temperature limit of the laptop, it must stay the same.
         var gpu = Send(0x21, new byte[4]);
         if (gpu == null || gpu.Length < 4 || gpu[3] < 60 || gpu[3] > 100) return 4;
-        byte more = (byte)(i == 1 && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online ? 1 : 0);
-        return Send(0x22, new byte[] { more, more, 1, gpu[3] }) == null ? 5 : 0;
+        byte more = (byte)(i > 0 && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online ? 1 : 0);
+        if (Send(0x22, new byte[] { more, more, 1, gpu[3] }) == null) return 5;
+        // The mode alone does not change the processor power
+        return (more == 1 ? CpuPower.Start() : CpuPower.Reset()) ? 0 : 6;
       } catch (Exception) { return 1; }
+      finally { try { turn.ReleaseMutex(); } catch (ApplicationException) { } }
     }
+
+    // The laptop only listens to power and fan orders for two minutes after this one, then it goes back to about 45 W
+    public static bool KeepAlive() { return Send(0x10, new byte[4]) != null; }
 
     public static byte[] Send(uint type, byte[] bytes) {
       using (var c = new ManagementClass(@"root\wmi", "hpqBDataIn", null)) using (var data = c.CreateInstance())
