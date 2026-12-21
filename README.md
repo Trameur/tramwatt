@@ -61,7 +61,7 @@ One small exe. No service, no driver, no account, no network.
 - An app that is already open keeps the GPU until you close it and open it again
 - If your laptop is set to use only the NVIDIA GPU (MUX switch, discrete mode), the GPU drives the screen and can not sleep. Use hybrid mode
 - AMD Radeon laptop GPUs are not supported, the GPU part of the panel is hidden
-- If turbo changes nothing, the app of your laptop brand can be blocking it. OMEN Gaming Hub does it in Eco mode
+- The app of your laptop brand can lock turbo, OMEN Gaming Hub does it in Eco mode. The panel says it when it happens. Pick another mode in that app, and if nothing changes, end it in Task Manager and open it again
 - AI tools that use CUDA are not blocked
 - To let an app use the GPU on battery, put a `#` in front of its line in the list (the link in the panel)
 - It never disables the GPU in Device Manager. I tried, my laptop went up to 42 W

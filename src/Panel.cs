@@ -149,7 +149,8 @@ namespace Tramwatt {
       Label(g, 18, y, "Processor, " + source, Ink.Dim); y += 22;
       int mode = PowerPlan.Mode;
       if (mode >= 0) { Chips(g, y, PowerPlan.ModeNames, mode, HpMode.On ? "Windows and HP power mode together. On AC, Performance is faster with louder fans." : "Windows power mode. Saver is cooler and quieter, Performance is faster.", delegate(int i) { PowerPlan.Mode = i; }); y += 36; }
-      Switch(g, y, "Turbo", PowerPlan.Turbo(bat.OnAc), bat.OnAc && Settings.TurboPaused ? "Paused because the processor stayed at " + HeatGuard.Limit + "\u00b0C. It comes back when it is cool." : "Lets the processor go above its base speed when it needs to. Off is slower, but cooler and quieter. On AC it pauses if the processor stays at 100\u00b0C.", delegate { PowerPlan.SetTurbo(bat.OnAc, !PowerPlan.Turbo(bat.OnAc)); }); y += 26;
+      bool locked = TurboLock.On, paused = bat.OnAc && Settings.TurboPaused;
+      Switch(g, y, locked ? "Turbo, locked by " + (HpMode.Supported ? "OMEN Hub" : "the laptop") : paused ? "Turbo, paused, too hot" : "Turbo", PowerPlan.Turbo(bat.OnAc) && !locked, locked ? "The app of your laptop is in Eco mode. Pick another mode there. If nothing changes, end it in Task Manager and open it again." : paused ? "Paused because the processor stayed at " + HeatGuard.Limit + "\u00b0C. It comes back when it is cool." : "Lets the processor go above its base speed when it needs to. Off is slower, but cooler and quieter. On AC it pauses if the processor stays at 100\u00b0C.", delegate { PowerPlan.SetTurbo(bat.OnAc, !PowerPlan.Turbo(bat.OnAc)); }); y += 26;
       if (HpMode.Supported) { Switch(g, y, "HP power modes", HpMode.On, "On AC, Performance gives the GPU its full power, and the fans go faster when it is hot. Close that app first. Windows asks for admin rights once.", delegate { HpMode.Toggle(Redraw); }); y += 26; }
       return y + 10;
     }

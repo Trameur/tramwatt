@@ -107,6 +107,8 @@ namespace Tramwatt {
       // Windows mode decides the HP mode. Performance only on AC, and only if the processor heat can be watched.
       HpMode.Apply(bat.OnAc && PowerPlan.Mode == 2 && CpuHeat.State == CpuHeat.Access.Ok && HeatGuard.Level < 2, hpAgain); hpAgain = false;
 
+      if (TurboLock.JustLocked() && bat.OnAc) icon.ShowBalloonTip(8000, "Turbo is locked", "The app of your laptop went to Eco mode. Pick another mode there to get the full speed back.", ToolTipIcon.None);
+
       if (!bat.OnAc) told = false;
       else if (Settings.TellAt80 && !ChargeLimit.Supported && !told && bat.Percent >= 80) { told = true; icon.ShowBalloonTip(8000, "Battery at " + bat.Percent + "%", "You can unplug now to keep it in good shape.", ToolTipIcon.None); }
 
