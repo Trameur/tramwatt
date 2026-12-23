@@ -109,8 +109,9 @@ namespace Tramwatt {
           Figure(g, 152, y + 14, bat.Watts > 0.5 ? Time(bat.FullCharge) : "...", "full charge");
           DrawCpuHeat(g, 236, y + 14);
         }
+        y += 58;
+        Figure(g, HpMode.On ? 154 : 18, y + 14, Sensors.CpuGhz > 0 ? Sensors.CpuGhz.ToString("0.0", CultureInfo.InvariantCulture) + " GHz" : "...", "CPU speed");
         if (HpMode.On) {
-          y += 58;
           Figure(g, 18, y + 14, FanSpeed.Rpm < 0 ? "..." : FanSpeed.Percent + "%", "fans");
           Figure(g, 86, y + 14, FanSpeed.Rpm < 0 ? "..." : FanSpeed.Rpm.ToString(), "rpm");
         }

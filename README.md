@@ -16,6 +16,7 @@ Tramwatt lives in the tray. The number is your battery. Click it to open the pan
 - Brightness, Windows power mode and CPU turbo, for battery and for AC
 - Real power draw, time left, and the last hour as a chart
 - On AC, CPU and GPU power and GPU temperature
+- Real CPU speed, average of all cores with turbo. On my laptop Task Manager stays at 2.30 GHz even when turbo works
 - CPU temperature on Intel laptops that share it. Click SHOW once, Windows asks for admin rights
 - HP power modes on the HP OMEN MAX 16 (board 8D41). Performance on AC gives the GPU its full power, 172 W and not 95 W in my test. A custom mode with two sliders sets the processor power, from 35 to 160 W (160 W is what OMEN Gaming Hub gives in Performance). The fans follow a faster curve when it is hot. The panel shows their speed, in percent and rpm
 - Battery health and charge cycles
