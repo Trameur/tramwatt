@@ -16,7 +16,8 @@ namespace Tramwatt {
     static readonly string[] Boards = { "8D41" };
     static readonly string[] Names = { "balanced", "performance", "custom" }, All = { "balanced", "performance", "custom", "fans" };
     static readonly byte[] Codes = { 0x30, 0x31, 0x31 };
-    static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tramwatt"), Helper = Path.Combine(Folder, "Tramwatt.exe");
+    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tramwatt");
+    static readonly string Helper = Path.Combine(Folder, "Tramwatt.exe");
     static volatile int last = -1; static bool? ready; static readonly object gate = new object();
 
     public static readonly bool Supported = Array.IndexOf(Boards, Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "BaseBoardProduct", "") as string) >= 0;
@@ -56,6 +57,7 @@ namespace Tramwatt {
 
     // The methods below run in the elevated copy
 
+    public static int Set() { return Set(Settings.Custom ? "custom" : "performance"); }
     public static int Set(string name) {
       int i = Array.IndexOf(Names, name);
       if (!Supported || i < 0) return 2;
@@ -70,7 +72,8 @@ namespace Tramwatt {
         byte more = (byte)(i > 0 && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online ? 1 : 0);
         if (Send(0x22, new byte[] { more, more, 1, gpu[3] }) == null) return 5;
         // The mode alone does not change the processor power
-        return (more == 1 ? CpuPower.Start() : CpuPower.Reset()) ? 0 : 6;
+        CpuPower.Full = more == 1;
+        return CpuPower.Start() ? 0 : 6;
       } catch (Exception) { return 1; }
       finally { try { turn.ReleaseMutex(); } catch (ApplicationException) { } }
     }
@@ -97,17 +100,28 @@ namespace Tramwatt {
       string error = null;
       try {
         if (!Supported) error = "this model was not tested";
-        else if (on) {
-          if (CpuHeat.Allow() != 0) return 1;
-          Lock(); File.Copy(Application.ExecutablePath, Helper, true); OwnByAdmins(Helper);
-          if (Set(Names[0]) != 0) error = "the laptop did not accept the command";
-          else foreach (var n in All) if (error == null && !Create(n)) error = "Windows did not create the scheduled task";
+        else {
+          StopFans();
+          if (on) {
+            if (CpuHeat.Allow() != 0) return 1;
+            Lock(); File.Copy(Application.ExecutablePath, Helper, true); OwnByAdmins(Helper);
+            if (Set(Names[0]) != 0) error = "the laptop did not accept the command";
+            else foreach (var n in All) if (error == null && !Create(n)) error = "Windows did not create the scheduled task";
+          }
         }
         if (!on || error != null) Remove();
       } catch (Exception e) { error = e.Message; }
       if (error == null) return 0;
       MessageBox.Show("HP modes are not available: " + error + ".", "Tramwatt");
       return 1;
+    }
+
+    // The fan loop runs from the locked copy, and Windows does not delete a program that is running
+    static void StopFans() {
+      foreach (var p in Process.GetProcessesByName("Tramwatt")) using (p) try {
+        if (string.Equals(p.MainModule.FileName, Helper, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(5000); }
+      } catch (InvalidOperationException) { } catch (Win32Exception) { }
+      GpuClock.Release();
     }
 
     // The tasks run this copy as admin, so only admins may change it

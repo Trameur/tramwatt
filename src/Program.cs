@@ -12,7 +12,7 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Tramwatt")]
 [assembly: AssemblyProduct("Tramwatt")]
 [assembly: AssemblyCompany("Trameur")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 namespace Tramwatt {
   static class Program {
@@ -85,7 +85,7 @@ namespace Tramwatt {
 
     void Heat() {
       if (!bat.OnAc || !(HpMode.On || HeatGuard.Level > 0 || PowerPlan.Turbo(true))) return;
-      if (HpMode.On && (CpuHeat.Temp >= Fans.StartAt || HpMode.Powered) && (DateTime.UtcNow - fansAt).TotalSeconds > 30 && !Fans.Running) { fansAt = DateTime.UtcNow; HpMode.StartFans(); }
+      if (HpMode.On && (CpuHeat.Temp >= Fans.StartAt || HpMode.Powered || FanCap.On) && (DateTime.UtcNow - fansAt).TotalSeconds > 30 && !Fans.Running) { fansAt = DateTime.UtcNow; HpMode.StartFans(); }
       if (CpuHeat.State == CpuHeat.Access.Ok && HeatGuard.Step(CpuHeat.Temp)) {
         if (HeatGuard.Level == 0) HeatGuard.ResumeTurbo(); else HeatGuard.PauseTurbo();
         if (HeatGuard.Level == 1) icon.ShowBalloonTip(8000, "Processor at " + CpuHeat.Temp + "\u00b0C", "Turbo is paused until it cools down. Check what is using the processor.", ToolTipIcon.None);

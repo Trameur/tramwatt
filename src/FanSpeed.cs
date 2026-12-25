@@ -10,18 +10,18 @@ namespace Tramwatt {
   static class FanSpeed {
     const string Shared = "Tramwatt.FanSpeed", Open = "Tramwatt.PanelOpen";
     static EventWaitHandle open; static DateTime asked;
-    public static int Rpm, Percent;
+    public static int Rpm, Percent, CpuLimit, GpuLimit;   // the limits are for the fan cap
 
     // Normal copy
 
     public static void Read() {
-      Rpm = 0; Percent = 0;
+      Rpm = Percent = CpuLimit = GpuLimit = 0;
       if (!HpMode.On) return;
       if (open == null) open = new EventWaitHandle(false, EventResetMode.ManualReset, Open);
       try {
         using (var m = MemoryMappedFile.OpenExisting(Shared, MemoryMappedFileRights.Read)) using (var v = m.CreateViewAccessor(0, 16, MemoryMappedFileAccess.Read)) {
           int speed = v.ReadInt32(0);
-          if (speed >= 0 && speed <= 100 && (DateTime.UtcNow - new DateTime(v.ReadInt64(8))).TotalSeconds < 12) { Rpm = speed * 100; Percent = Math.Min(100, speed * 100 / Fans.Max); return; }
+          if (speed >= 0 && speed <= 100 && (DateTime.UtcNow - new DateTime(v.ReadInt64(8))).TotalSeconds < 12) { Rpm = speed * 100; Percent = Math.Min(100, speed * 100 / Fans.Max); int limits = v.ReadInt32(4); CpuLimit = limits & 0xFFFF; GpuLimit = limits >> 16; return; }
         }
       } catch (FileNotFoundException) { } catch (UnauthorizedAccessException) { }
       Rpm = -1;
@@ -41,8 +41,8 @@ namespace Tramwatt {
       return MemoryMappedFile.CreateNew(Shared, 16, MemoryMappedFileAccess.ReadWrite, MemoryMappedFileOptions.None, rights, HandleInheritability.None);
     }
 
-    public static void Write(MemoryMappedFile m, int speed) {
-      using (var v = m.CreateViewAccessor(0, 16)) { v.Write(0, speed); v.Write(8, DateTime.UtcNow.Ticks); }
+    public static void Write(MemoryMappedFile m, int speed, int cpu, int gpu) {
+      using (var v = m.CreateViewAccessor(0, 16)) { v.Write(0, speed); v.Write(4, cpu | gpu << 16); v.Write(8, DateTime.UtcNow.Ticks); }
     }
   }
 }

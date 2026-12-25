@@ -12,6 +12,7 @@ namespace Tramwatt {
   class Panel : Form {
     static readonly bool Intel = (Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "").Contains("GenuineIntel");
     static readonly string[] PowerNames = { "SAVER", "BALANCED", "PERF", "CUSTOM" };
+    const int Slowest = 22, NoLimit = 45;   // tenths of GHz
     const int Col = 310, W = Col * 2;
     readonly Battery bat; readonly Gpu gpu;
     struct Hit { public Rectangle Area; public Action Run; public string Hint; public Hit(Rectangle r, Action a, string h) { Area = r; Run = a; Hint = h ?? ""; } }
@@ -160,12 +161,24 @@ namespace Tramwatt {
       Label(g, 18, y, "Processor, " + source, Ink.Dim); y += 22;
       int mode = PowerPlan.Mode;
       bool power = HpMode.On && bat.OnAc, custom = power && mode == 2 && Settings.Custom;
-      if (mode >= 0) { Chips(g, y, power ? PowerNames : PowerPlan.ModeNames, custom ? 3 : mode, power ? "Windows and HP power mode together. Perf gives all the power and gets hot. In Custom you pick the watts." : "Windows power mode. Saver is cooler and quieter, Performance is faster.", delegate(int i) { if (power) Settings.Custom = i == 3; PowerPlan.Mode = Math.Min(i, 2); }); y += 36; }
+      if (mode >= 0) { Chips(g, y, power ? PowerNames : PowerPlan.ModeNames, custom ? 3 : mode, power ? "Windows and HP power mode together. Perf gives all the power and gets hot. In Custom you pick the watts and the speed." : "Windows power mode. Saver is cooler and quieter, Performance is faster.", delegate(int i) { if (power) Settings.Custom = i == 3; PowerPlan.Mode = Math.Min(i, 2); }); y += 36; }
       if (custom) {
         Label(g, 18, y, "Power, long load", Ink.Dim); Aside(g, y, CpuPower.Clamp(Settings.CpuLong) + " W"); y += 18;
         Slider(g, y, CpuPower.Min, CpuPower.Max, CpuPower.Clamp(Settings.CpuLong), delegate(int v) { Settings.CpuLong = v; Settings.CpuShort = Math.Max(v, Settings.CpuShort); }, SendPower); y += 26;
         Label(g, 18, y, "Power, short burst", Ink.Dim); Aside(g, y, CpuPower.Clamp(Settings.CpuShort) + " W"); y += 18;
-        Slider(g, y, CpuPower.Min, CpuPower.Max, CpuPower.Clamp(Settings.CpuShort), delegate(int v) { Settings.CpuShort = v; Settings.CpuLong = Math.Min(v, Settings.CpuLong); }, SendPower); y += 28;
+        Slider(g, y, CpuPower.Min, CpuPower.Max, CpuPower.Clamp(Settings.CpuShort), delegate(int v) { Settings.CpuShort = v; Settings.CpuLong = Math.Min(v, Settings.CpuLong); }, SendPower); y += 26;
+        int ghz = Settings.CpuSpeed == 0 ? NoLimit : Math.Max(Slowest, Math.Min(NoLimit, Settings.CpuSpeed));
+        Label(g, 18, y, "Speed, long load", Ink.Dim); Aside(g, y, ghz == NoLimit ? "no limit" : (ghz / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + " GHz"); y += 18;
+        Slider(g, y, Slowest, NoLimit, ghz, delegate(int v) { Settings.CpuSpeed = v == NoLimit ? 0 : v; }, Settings.Save, 1); y += 28;
+      }
+      if (power) {
+        bool cap = FanCap.On;
+        Label(g, 18, y, "Fan cap, all modes", Ink.Fg); Aside(g, y, cap ? FanCap.Goal * 100 + " rpm, " + FanCap.Goal * 100 / Fans.Max + "%" : "no cap"); y += 18;
+        Slider(g, y, FanCap.Min, Fans.Max, FanCap.Goal, delegate(int v) { Settings.FanCap = v; }, Settings.Save, 1); y += 22;
+        Label(g, 18, y, "The loudest you want to hear. When it", Ink.Dim); y += 14;
+        Label(g, 18, y, "gets hot, power goes down, not fans up.", Ink.Dim); y += 14;
+        if (cap && FanSpeed.CpuLimit > 0) { Label(g, 18, y, "Now: processor " + FanSpeed.CpuLimit + " W, GPU " + (FanSpeed.GpuLimit == 0 ? "free" : FanSpeed.GpuLimit + " MHz"), Ink.Fg); y += 14; }
+        y += 12;
       }
       bool locked = TurboLock.On, paused = bat.OnAc && Settings.TurboPaused;
       Switch(g, y, locked ? "Turbo, locked by " + (HpMode.Supported ? "OMEN Hub" : "the laptop") : paused ? "Turbo, paused, too hot" : "Turbo", PowerPlan.Turbo(bat.OnAc) && !locked, locked ? "The app of your laptop is in Eco mode. Pick another mode there. If nothing changes, end it in Task Manager and open it again." : paused ? "Paused because the processor stayed at " + HeatGuard.Limit + "\u00b0C. It comes back when it is cool." : "Lets the processor go above its base speed when it needs to. Off is slower, but cooler and quieter. On AC it pauses if the processor stays at 100\u00b0C.", delegate { PowerPlan.SetTurbo(bat.OnAc, !PowerPlan.Turbo(bat.OnAc)); }); y += 26;
@@ -188,9 +201,9 @@ namespace Tramwatt {
       Write(g, t, Mono(10), Ink.Dim, Col - 18 - w, y);
     }
 
-    void Slider(Graphics g, double y, int min, int max, int value, Action<int> move, Action done) {
+    void Slider(Graphics g, double y, int min, int max, int value, Action<int> move, Action done, int step = 5) {
       var r = R(18, y, Col - 36, 16);
-      bars.Add(new Bar { Area = r, Min = min, Max = max, Step = 5, Value = value, Move = move, Done = done }); if (g == null) return;
+      bars.Add(new Bar { Area = r, Min = min, Max = max, Step = step, Value = value, Move = move, Done = done }); if (g == null) return;
       int cell = Math.Max(1, S(2)); double edge = r.Width / cell * (value - min) / (double)(max - min);
       Dither.Fill(g, r, cell, (x, yy) => x < edge ? 0.25 + 0.75 * x / Math.Max(1, edge) : 0, x => Ink.Fg);
       using (var p = new Pen(Ink.Line)) g.DrawRectangle(p, r);
